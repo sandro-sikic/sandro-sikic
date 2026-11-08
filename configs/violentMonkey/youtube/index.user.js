@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name        Youtube Improvements
-// @version     2.3.0
+// @version     2.4.0
 // @match       https://*.youtube.com/*
 // @grant       none
 // @icon        https://www.gstatic.com/youtube/img/branding/favicon/favicon_144x144_v2.png
@@ -18,15 +18,40 @@ const dbg = (...args) => {
 const TRASH_ICON_PATH =
 	'M280-120q-33 0-56.5-23.5T200-200v-520h-40v-80h200v-40h240v40h200v80h-40v520q0 33-23.5 56.5T680-120H280Zm400-600H280v520h400v-520ZM360-280h80v-360h-80v360Zm160 0h80v-360h-80v360ZM280-720v520-520Z';
 const PLAY_ICON_PATH = 'M8 5v14l11-7z';
+const SHUFFLE_ICON_PATH =
+	'M10.59 9.17 5.41 4 4 5.41l5.17 5.17 1.42-1.41zM14.5 4l2.04 2.04L4 18.59 5.41 20 17.96 7.46 20 9.5V4h-5.5zm.33 9.41-1.41 1.41 3.13 3.13L14.5 20H20v-5.5l-2.04 2.04-3.13-3.13z';
 
 function ensureStyles() {
 	if (document.getElementById('vm-yt-styles')) return;
 	const style = document.createElement('style');
 	style.id = 'vm-yt-styles';
 	style.textContent = [
+		':root {',
+		'  --vm-text: #0f0f0f;',
+		'  --vm-text-2: #606060;',
+		'  --vm-chip-bg: #f2f2f2;',
+		'  --vm-chip-hover: #e5e5e5;',
+		'  --vm-border: #d3d3d3;',
+		'  --vm-toolbar-bg: rgba(0, 0, 0, 0.05);',
+		'  --vm-thumb-bg: #e5e5e5;',
+		'  --vm-focus: #065fd4;',
+		'  --vm-scheme: light;',
+		'}',
+		'html[dark] {',
+		'  --vm-text: #f1f1f1;',
+		'  --vm-text-2: #aaaaaa;',
+		'  --vm-chip-bg: #272727;',
+		'  --vm-chip-hover: #3f3f3f;',
+		'  --vm-border: #3f3f3f;',
+		'  --vm-toolbar-bg: rgba(255, 255, 255, 0.05);',
+		'  --vm-thumb-bg: #0f0f0f;',
+		'  --vm-focus: #3ea6ff;',
+		'  --vm-scheme: dark;',
+		'}',
 		'.vm-hover-reveal { visibility: hidden; }',
 		'[data-vm-hover-host]:hover .vm-hover-reveal { visibility: visible; }',
-		'ytd-video-preview, ytd-video-preview * { pointer-events: none !important; }',
+		'ytd-video-preview-loader, ytd-video-preview-loader *, ytd-video-preview, ytd-video-preview * { pointer-events: none !important; }',
+		'ytd-video-preview yt-inline-player-controls button, ytd-video-preview yt-inline-player-controls button * { pointer-events: auto !important; }',
 		'.vm-add-wl-btn {',
 		'  position: absolute;',
 		'  top: 10px;',
@@ -49,27 +74,27 @@ function ensureStyles() {
 		'  gap: 8px;',
 		'  margin: 0 0 12px;',
 		'  padding: 12px;',
-		'  background: rgba(255, 255, 255, 0.05);',
+		'  background: var(--vm-toolbar-bg);',
 		'  border-radius: 12px;',
 		'  font-family: Roboto, Arial, sans-serif;',
 		'}',
 		'.vm-wl-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }',
 		'.vm-wl-search {',
-		'  background-color: #272727;',
-		'  color: #f1f1f1;',
-		'  border: 1px solid #3f3f3f;',
+		'  background-color: var(--vm-chip-bg);',
+		'  color: var(--vm-text);',
+		'  border: 1px solid var(--vm-border);',
 		'  border-radius: 18px;',
 		'  padding: 8px 14px;',
 		'  font-size: 14px;',
 		'  font-family: inherit;',
 		'  width: 220px;',
 		'  outline: none;',
-		'  color-scheme: dark;',
+		'  color-scheme: var(--vm-scheme);',
 		'}',
-		'.vm-wl-search:focus { border-color: #3ea6ff; }',
-		'.vm-wl-search::placeholder { color: #aaaaaa; }',
+		'.vm-wl-search:focus { border-color: var(--vm-focus); }',
+		'.vm-wl-search::placeholder { color: var(--vm-text-2); }',
 		'.vm-wl-combo { width: 200px; }',
-		'.vm-wl-status { margin-left: auto; color: #aaaaaa; font-size: 13px; }',
+		'.vm-wl-status { margin-left: auto; color: var(--vm-text-2); font-size: 13px; }',
 		'.vm-wl-bulk-btn {',
 		'  display: inline-flex;',
 		'  align-items: center;',
@@ -91,9 +116,9 @@ function ensureStyles() {
 		'  pointer-events: none;',
 		'}',
 		'.vm-wl-bulk-btn svg { width: 18px; height: 18px; fill: #ffffff; flex-shrink: 0; }',
-		'.vm-wl-play-btn { background-color: #272727; color: #f1f1f1; border-color: #3f3f3f; }',
-		'.vm-wl-play-btn:hover { background-color: #3f3f3f; border-color: #3f3f3f; }',
-		'.vm-wl-play-btn svg { fill: #f1f1f1; }',
+		'.vm-wl-play-btn { background-color: var(--vm-chip-bg); color: var(--vm-text); border-color: var(--vm-border); }',
+		'.vm-wl-play-btn:hover { background-color: var(--vm-chip-hover); border-color: var(--vm-chip-hover); }',
+		'.vm-wl-play-btn svg { fill: var(--vm-text); }',
 		'.vm-wl-bulk-target {',
 		'  outline: 2px solid #cc0000 !important;',
 		'  outline-offset: -2px;',
@@ -105,7 +130,7 @@ function ensureStyles() {
 		'#vm-wl-grid-page {',
 		'  padding: 24px;',
 		'  font-family: Roboto, Arial, sans-serif;',
-		'  color: #f1f1f1;',
+		'  color: var(--vm-text);',
 		'  width: 100%;',
 		'}',
 		'.vm-wl-grid-header {',
@@ -119,16 +144,16 @@ function ensureStyles() {
 		'  margin: 0;',
 		'  font-size: 24px;',
 		'  font-weight: 600;',
-		'  color: #f1f1f1;',
+		'  color: var(--vm-text);',
 		'}',
 		'.vm-grid-btn {',
 		'  display: inline-flex;',
 		'  align-items: center;',
 		'  gap: 6px;',
 		'  padding: 8px 16px;',
-		'  background-color: #272727;',
-		'  color: #f1f1f1;',
-		'  border: 1px solid #3f3f3f;',
+		'  background-color: var(--vm-chip-bg);',
+		'  color: var(--vm-text);',
+		'  border: 1px solid var(--vm-border);',
 		'  border-radius: 18px;',
 		'  font-size: 14px;',
 		'  font-weight: 500;',
@@ -136,12 +161,12 @@ function ensureStyles() {
 		'  cursor: pointer;',
 		'  text-decoration: none;',
 		'}',
-		'.vm-grid-btn:hover { background-color: #3f3f3f; }',
-		'.vm-grid-btn svg { width: 18px; height: 18px; fill: #f1f1f1; flex-shrink: 0; }',
+		'.vm-grid-btn:hover { background-color: var(--vm-chip-hover); }',
+		'.vm-grid-btn svg { width: 18px; height: 18px; fill: var(--vm-text); flex-shrink: 0; }',
 		'.vm-wl-grid-skeleton {',
 		'  text-align: center;',
 		'  padding: 60px 0;',
-		'  color: #aaaaaa;',
+		'  color: var(--vm-text-2);',
 		'  font-size: 15px;',
 		'}',
 		'.vm-wl-grid {',
@@ -150,28 +175,30 @@ function ensureStyles() {
 		'  gap: 16px;',
 		'}',
 		'.vm-wl-card {',
-		'  background: #212121;',
 		'  border-radius: 12px;',
-		'  overflow: hidden;',
+		'  margin: 0 -2px;',
+		'  padding: 0 2px;',
 		'  cursor: pointer;',
 		'  contain: layout style paint;',
 		'  content-visibility: auto;',
 		'  contain-intrinsic-size: 0 280px;',
 		'}',
-		'.vm-wl-card:hover { background: #2a2a2a; }',
 		'.vm-wl-card-unavailable { opacity: 0.5; }',
 		'.vm-wl-card-unavailable .vm-card-thumb { cursor: default; }',
 		'.vm-wl-card-highlight {',
-		'  outline: 2px solid #cc0000 !important;',
-		'  outline-offset: -2px;',
-		'  background-color: rgba(204, 0, 0, 0.12) !important;',
+		'  outline: 2px solid #cc0000;',
+		'  outline-offset: 6px;',
+		'  box-shadow: 0 0 0 8px rgba(204, 0, 0, 0.22);',
+		'  content-visibility: visible;',
+		'  contain: none;',
 		'}',
 		'.vm-card-thumb {',
 		'  position: relative;',
 		'  width: 100%;',
 		'  aspect-ratio: 16/9;',
 		'  overflow: hidden;',
-		'  background: #0f0f0f;',
+		'  border-radius: 12px;',
+		'  background: var(--vm-thumb-bg);',
 		'}',
 		'.vm-card-thumb img {',
 		'  width: 100%;',
@@ -204,11 +231,11 @@ function ensureStyles() {
 		'  background: #ff0000;',
 		'  transition: width 0.2s;',
 		'}',
-		'.vm-card-body { padding: 12px; }',
+		'.vm-card-body { padding: 8px 0 0; }',
 		'.vm-card-title {',
 		'  font-size: 14px;',
 		'  font-weight: 500;',
-		'  color: #f1f1f1;',
+		'  color: var(--vm-text);',
 		'  line-height: 1.4;',
 		'  display: -webkit-box;',
 		'  -webkit-line-clamp: 2;',
@@ -220,20 +247,20 @@ function ensureStyles() {
 		'  color: inherit;',
 		'  text-decoration: none;',
 		'}',
-		'.vm-card-title a:hover { color: #f1f1f1; }',
+		'.vm-card-title a:hover { color: var(--vm-text); }',
 		'.vm-card-channel {',
 		'  font-size: 12px;',
-		'  color: #aaaaaa;',
+		'  color: var(--vm-text-2);',
 		'  margin: 0 0 2px;',
 		'}',
 		'.vm-card-channel a {',
 		'  color: inherit;',
 		'  text-decoration: none;',
 		'}',
-		'.vm-card-channel a:hover { color: #f1f1f1; }',
+		'.vm-card-channel a:hover { color: var(--vm-text); }',
 		'.vm-card-meta {',
 		'  font-size: 12px;',
-		'  color: #aaaaaa;',
+		'  color: var(--vm-text-2);',
 		'}',
 		'.vm-card-remove {',
 		'  position: absolute;',
@@ -868,16 +895,13 @@ async function wlFetchAllVideos() {
 	}
 
 	let playAllEndpoint = null;
-	let shuffleEndpoint = null;
 	if (headerRenderer) {
 		playAllEndpoint = wlExtractWatchEndpoint(headerRenderer.playButton);
-		shuffleEndpoint = wlExtractWatchEndpoint(headerRenderer.shufflePlayButton);
 	}
 
 	return {
 		videos,
 		playAllEndpoint,
-		shuffleEndpoint,
 	};
 }
 
@@ -1048,7 +1072,6 @@ const wlGrid = {
 	duration: 'all',
 	sort: 'added_new',
 	playAllHref: '',
-	shuffleHref: '',
 	bulk: {
 		phase: 'idle',
 		button: null,
@@ -1057,6 +1080,7 @@ const wlGrid = {
 		confirmTimer: 0,
 	},
 	playFiltered: { button: null, label: null },
+	playShuffled: { button: null, label: null },
 	_datalistLen: -1,
 };
 
@@ -1456,6 +1480,9 @@ function wlGridRenderToolbar(container) {
 	categoryDatalist.id = 'vm-wl-categories';
 	row.appendChild(categoryDatalist);
 
+	const actionsRow = document.createElement('div');
+	actionsRow.className = 'vm-wl-row';
+
 	const playButton = document.createElement('a');
 	playButton.className = 'vm-wl-bulk-btn vm-wl-play-btn';
 	playButton.setAttribute('aria-label', 'Play filtered Watch Later videos');
@@ -1466,7 +1493,20 @@ function wlGridRenderToolbar(container) {
 	playButton.appendChild(playLabel);
 	st.playFiltered.button = playButton;
 	st.playFiltered.label = playLabel;
-	row.appendChild(playButton);
+	actionsRow.appendChild(playButton);
+
+	const shuffledButton = document.createElement('a');
+	shuffledButton.className = 'vm-wl-bulk-btn vm-wl-play-btn';
+	shuffledButton.setAttribute('aria-label', 'Play shuffled Watch Later videos');
+	shuffledButton.setAttribute('aria-disabled', 'true');
+	setIcon(shuffledButton, SHUFFLE_ICON_PATH, '0 0 24 24');
+	const shuffledLabel = document.createElement('span');
+	shuffledLabel.textContent = 'Play shuffled';
+	shuffledButton.appendChild(shuffledLabel);
+	wlGridBindReshuffle(shuffledButton, wlGridFilteredVideos);
+	st.playShuffled.button = shuffledButton;
+	st.playShuffled.label = shuffledLabel;
+	actionsRow.appendChild(shuffledButton);
 
 	const bulkButton = document.createElement('button');
 	bulkButton.type = 'button';
@@ -1480,13 +1520,14 @@ function wlGridRenderToolbar(container) {
 	bulkButton.addEventListener('click', () => wlGridBulkHandleClick());
 	st.bulk.button = bulkButton;
 	st.bulk.label = bulkLabel;
-	row.appendChild(bulkButton);
+	actionsRow.appendChild(bulkButton);
 
 	const status = document.createElement('span');
 	status.className = 'vm-wl-status';
-	row.appendChild(status);
+	actionsRow.appendChild(status);
 
 	toolbar.appendChild(row);
+	toolbar.appendChild(actionsRow);
 	container.appendChild(toolbar);
 
 	wlGrid._toolbar = { status, channelDatalist, categoryDatalist };
@@ -1577,6 +1618,25 @@ function wlGridBulkRefresh() {
 				? `YouTube temp playlists hold at most ${WL_TEMP_PLAYLIST_MAX} videos — the first ${queued} will queue`
 				: '';
 	}
+
+	const shuffledBtn = st.playShuffled.button;
+	const shuffledLbl = st.playShuffled.label;
+	if (shuffledBtn?.isConnected && shuffledLbl) {
+		const count = wlGridFilteredVideos().filter((v) => v.isPlayable).length;
+		const queued = Math.min(count, WL_TEMP_PLAYLIST_MAX);
+		shuffledLbl.textContent =
+			count > WL_TEMP_PLAYLIST_MAX
+				? `Play shuffled (${queued}/${count})`
+				: `Play shuffled (${count})`;
+		shuffledBtn.setAttribute('aria-disabled', count === 0 ? 'true' : 'false');
+		const shuffledHref = wlGridShuffledHref(wlGridFilteredVideos());
+		if (shuffledHref) shuffledBtn.setAttribute('href', shuffledHref);
+		else shuffledBtn.removeAttribute('href');
+		shuffledBtn.title =
+			count > WL_TEMP_PLAYLIST_MAX
+				? `${queued} random videos out of ${count} will queue`
+				: '';
+	}
 }
 
 function wlGridBulkClearHighlights() {
@@ -1660,6 +1720,29 @@ function wlGridPlayFilteredHref() {
 	return '/watch_videos?video_ids=' + videoIds.join(',');
 }
 
+function wlGridShuffledHref(videos) {
+	const ids = videos.filter((v) => v.isPlayable).map((v) => v.videoId);
+	if (ids.length === 0) return null;
+	for (let i = ids.length - 1; i > 0; i--) {
+		const j = Math.floor(Math.random() * (i + 1));
+		[ids[i], ids[j]] = [ids[j], ids[i]];
+	}
+	return (
+		'/watch_videos?video_ids=' + ids.slice(0, WL_TEMP_PLAYLIST_MAX).join(',')
+	);
+}
+
+// Re-shuffle right before navigation so every click (and open-in-new-tab) gets
+// a fresh order; mousedown covers all mouse buttons, click covers the keyboard.
+function wlGridBindReshuffle(link, getVideos) {
+	const refresh = () => {
+		const href = wlGridShuffledHref(getVideos());
+		if (href) link.setAttribute('href', href);
+	};
+	link.addEventListener('mousedown', refresh);
+	link.addEventListener('click', refresh);
+}
+
 function wlGridRenderGrid() {
 	const st = wlGrid;
 	const grid = st.root?.querySelector('.vm-wl-grid');
@@ -1688,7 +1771,7 @@ function wlGridRender() {
 	if (grid) wlGridRenderGrid();
 }
 
-function wlGridBuildPage(playAllEndpoint, shuffleEndpoint) {
+function wlGridBuildPage(playAllEndpoint) {
 	const st = wlGrid;
 	const page = document.createElement('div');
 	page.id = 'vm-wl-grid-page';
@@ -1715,12 +1798,10 @@ function wlGridBuildPage(playAllEndpoint, shuffleEndpoint) {
 	const shuffleLink = document.createElement('a');
 	shuffleLink.className = 'vm-grid-btn';
 	shuffleLink.textContent = 'Shuffle';
-	if (shuffleEndpoint?.videoId) {
-		shuffleLink.href = `/watch?v=${shuffleEndpoint.videoId}&list=WL`;
-	} else if (st.videos.length > 1) {
-		const randIdx = Math.floor(Math.random() * st.videos.length);
-		shuffleLink.href = `/watch?v=${st.videos[randIdx].videoId}&list=WL`;
-	}
+	const shuffleHref = wlGridShuffledHref(st.videos);
+	if (shuffleHref) shuffleLink.href = shuffleHref;
+	shuffleLink.title = `Play ${WL_TEMP_PLAYLIST_MAX} random videos from your whole list`;
+	wlGridBindReshuffle(shuffleLink, () => st.videos);
 	header.appendChild(shuffleLink);
 
 	page.appendChild(header);
@@ -1757,10 +1838,7 @@ async function wlGridMount() {
 
 		st.videos = result.videos;
 
-		const page = wlGridBuildPage(
-			result.playAllEndpoint,
-			result.shuffleEndpoint,
-		);
+		const page = wlGridBuildPage(result.playAllEndpoint);
 		pageManager.insertBefore(page, browse);
 		browse.style.display = 'none';
 		document.body.classList.add('vm-wl-grid-active');
@@ -1809,6 +1887,8 @@ function wlGridUnmount() {
 	clearTimeout(st.bulk.confirmTimer);
 	st.playFiltered.button = null;
 	st.playFiltered.label = null;
+	st.playShuffled.button = null;
+	st.playShuffled.label = null;
 }
 
 function watchLaterGridPage() {

@@ -11,12 +11,6 @@ if ! command -v docker >/dev/null 2>&1; then
   echo "Warning: 'docker' was not found in PATH. The aliases will not work until Docker is installed." >&2
 fi
 
-for dep in fd fzf; do
-  if ! command -v "$dep" >/dev/null 2>&1; then
-    echo "Warning: '$dep' was not found in PATH. The cdf function will not work until $dep is installed." >&2
-  fi
-done
-
 if ! $ASSUME_YES && [[ ! -t 0 ]] && ! : 2>/dev/null </dev/tty; then
   echo "Warning: no interactive terminal detected — prompts cannot be shown, missing programs will be skipped." >&2
   echo "Re-run with -y to install automatically." >&2
@@ -37,6 +31,20 @@ nvim() {
         fi
     fi
     docker run --pull=always -v "$mount_dir":/host -w /host -it --rm --cpu-shares=8192 ghcr.io/sandro-sikic/neovim ${files:+"$files"}
+}
+EOF
+)"
+# cdf: fd + fzf run in Docker; the container cannot change this shell's directory,
+# so it writes the picked host path to a temp dir and the function does the cd
+CDF_IMAGE="ghcr.io/sandro-sikic/cdf:latest"
+CDF_ALIAS="$(cat <<'EOF'
+cdf() {
+    local out dir
+    out="$(mktemp -d)" || return 1
+    docker run --pull=always -it --rm --user "$(id -u):$(id -g)" -e TERM -e FZF_DEFAULT_OPTS -e CDF_HOME="$HOME" -e CDF_CWD="$PWD" -v "$HOME":/host/home:ro -v "$PWD":/host/cwd:ro -v "$out":/out ghcr.io/sandro-sikic/cdf:latest
+    dir="$(head -n 1 "$out/result" 2>/dev/null)"
+    rm -rf "$out"
+    [[ -n "$dir" ]] && cd "$dir"
 }
 EOF
 )"
@@ -93,6 +101,16 @@ is_alias_installed() {
   fi
 }
 
+# true when our own cdf install exists but predates the Docker image
+is_cdf_outdated() {
+  if [[ "$SHELL_NAME" == "fish" ]]; then
+    [[ -f "${FISH_FUNCTIONS_DIR}/cdf.fish" ]] && ! grep -qF "$CDF_IMAGE" "${FISH_FUNCTIONS_DIR}/cdf.fish"
+  else
+    grep -q "^# sandro-sikic-aliases:cdf:start$" "$RC_FILE" 2>/dev/null &&
+      ! sed -n '/^# sandro-sikic-aliases:cdf:start$/,/^# sandro-sikic-aliases:cdf:end$/p' "$RC_FILE" | grep -qF "$CDF_IMAGE"
+  fi
+}
+
 install_posix_program() {
   local prog="$1"
   local marker="# sandro-sikic-aliases:${prog}"
@@ -100,7 +118,7 @@ install_posix_program() {
   case "$prog" in
     nvim) alias_line="$NVIM_ALIAS" ;;
     sqlit) alias_line="$SQLIT_ALIAS" ;;
-    cdf) alias_line="cdf() { local dir; dir=\$(fd --type d . ~ 2>/dev/null | awk -F/ '{print NF \"\t\" \$0}' | sort -k1,1n -k2 | cut -f2- | fzf); [ -n \"\$dir\" ] && cd \"\$dir\"; }" ;;
+    cdf) alias_line="$CDF_ALIAS" ;;
   esac
   touch "$RC_FILE"
   sed -i "/^${marker}:start$/,/^${marker}:end$/d" "$RC_FILE"
@@ -144,10 +162,13 @@ EOF
       ;;
     cdf)
       cat >"${FISH_FUNCTIONS_DIR}/cdf.fish" <<'EOF'
-function cdf --description 'cd to a directory picked via fd + fzf'
-    set -l dir (fd --type d . ~ 2>/dev/null | awk -F/ '{print NF "\t" $0}' | sort -k1,1n -k2 | cut -f2- | fzf)
+function cdf --description 'cd to a directory picked via fd + fzf (Docker)'
+    set -l out (mktemp -d); or return 1
+    docker run --pull=always -it --rm --user (id -u):(id -g) -e TERM -e FZF_DEFAULT_OPTS -e CDF_HOME=$HOME -e CDF_CWD=$PWD -v $HOME:/host/home:ro -v $PWD:/host/cwd:ro -v $out:/out ghcr.io/sandro-sikic/cdf:latest
+    set -l dir (head -n 1 $out/result 2>/dev/null)
+    rm -rf $out
     if test -n "$dir"
-        cd "$dir"
+        cd $dir
     end
 end
 EOF
@@ -159,6 +180,21 @@ process_program() {
   local prog="$1" path=""
   if path=$(command -v "$prog" 2>/dev/null); then
     echo "${prog}: already installed (${path}) — skipping"
+    return 0
+  fi
+
+  if [[ "$prog" == "cdf" ]] && is_cdf_outdated; then
+    if confirm "cdf: an older version (needs local fd + fzf) is installed. Replace it with the Docker version? [y/N] "; then
+      if [[ "$SHELL_NAME" == "fish" ]]; then
+        install_fish_program cdf
+        echo "Replaced cdf function for fish in ${FISH_FUNCTIONS_DIR}"
+      else
+        install_posix_program cdf
+        echo "Replaced cdf alias for ${SHELL_NAME} in ${RC_FILE}"
+      fi
+    else
+      echo "cdf: kept the older version (declined)"
+    fi
     return 0
   fi
 

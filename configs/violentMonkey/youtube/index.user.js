@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name        Youtube Improvements
-// @version     2.4.0
+// @version     2.4.1
 // @match       https://*.youtube.com/*
 // @grant       none
 // @icon        https://www.gstatic.com/youtube/img/branding/favicon/favicon_144x144_v2.png
@@ -378,12 +378,26 @@ const SAPISID_MAX_AGE = 30 * 60 * 1000;
 async function vmSapisidAuth() {
 	if (Date.now() - _sapisidCache.ts < SAPISID_MAX_AGE)
 		return _sapisidCache.auth;
-	const sapisid = document.cookie
-		.split(';')
-		.find((c) => c.trim().startsWith('SAPISID='))
-		?.split('=')[1]
-		?.trim();
-	if (!sapisid) return null;
+	// Same fallback order as YouTube: some browsers only expose the
+	// __Secure-*PAPISID variants (same value) to scripts, not SAPISID.
+	const jar = new Map(
+		document.cookie.split(';').map((c) => {
+			const [name, ...rest] = c.trim().split('=');
+			return [name, rest.join('=')];
+		}),
+	);
+	const sapisid = ['SAPISID', '__Secure-3PAPISID', '__Secure-1PAPISID']
+		.map((name) => jar.get(name))
+		.find(Boolean);
+	if (!sapisid) {
+		if (!vmSapisidAuth.warned) {
+			vmSapisidAuth.warned = true;
+			console.warn(
+				'[YouTube Improvements] no readable SAPISID cookie — Watch Later grid and remove buttons are disabled',
+			);
+		}
+		return null;
+	}
 	const time = Math.floor(Date.now() / 1000);
 	const hashBuf = await crypto.subtle.digest(
 		'SHA-1',
